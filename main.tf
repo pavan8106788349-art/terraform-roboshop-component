@@ -60,8 +60,9 @@ resource "aws_ami_from_instance" "main" {
 }
 
 resource "aws_lb_target_group" "main" {
-  name                 = "${var.project}-${var.environment}-${var.component}"
-  port                 = var.port_number
+  name = var.component == "frontend" ? "${var.project}-${var.environment}-frontend-80" : "${var.project}-${var.environment}-${var.component}"
+
+  port                 = local.port_number
   protocol             = "HTTP"
   vpc_id               = local.vpc_id
   deregistration_delay = 60
@@ -75,6 +76,10 @@ resource "aws_lb_target_group" "main" {
     protocol            = "HTTP"
     timeout             = 2
     unhealthy_threshold = 3
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
