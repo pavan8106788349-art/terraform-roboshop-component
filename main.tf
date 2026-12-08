@@ -1,12 +1,13 @@
+
 resource "aws_instance" "main" {
-  ami           = local.ami_id
-  instance_type = "t3.micro"
+  ami                    = local.ami_id
+  instance_type          = "t3.micro"
   subnet_id              = local.private_subnet_id[0]
   vpc_security_group_ids = [local.sg_id]
 
   tags = merge(
     {
-        Name = "${var.project}-${var.environment}-${var.component}"
+      Name = "${var.project}-${var.environment}-${var.component}"
     },
     local.common_tags
   )
@@ -25,14 +26,14 @@ resource "terraform_data" "main" {
   }
 
   provisioner "file" {
-    source      = "bootstrap.sh" # Local file path
-    destination = "/tmp/bootstrap.sh"    # Destination path on the remote machine
+    source      = "bootstrap.sh"
+    destination = "/tmp/bootstrap.sh"
   }
 
   provisioner "remote-exec" {
     inline = [
-        "chmod +x /tmp/bootstrap.sh",
-        "sudo sh /tmp/bootstrap.sh ${var.component} ${var.environment}.${var.app_version}"
+      "chmod +x /tmp/bootstrap.sh",
+      "sudo sh /tmp/bootstrap.sh ${var.component} ${var.environment}.${var.app_version}"
     ]
   }
 }
@@ -40,83 +41,81 @@ resource "terraform_data" "main" {
 resource "aws_ec2_instance_state" "main" {
   instance_id = aws_instance.main.id
   state       = "stopped"
+
   depends_on = [terraform_data.main]
 }
 
 resource "aws_ami_from_instance" "main" {
-  # roboshop-dev-catalogue-v3-i-h468sghy
   name               = "${var.project}-${var.environment}-${var.component}"
   source_instance_id = aws_instance.main.id
+
   depends_on = [aws_ec2_instance_state.main]
+
   tags = merge(
     {
-        Name = "${var.project}-${var.environment}-${var.component}"
+      Name = "${var.project}-${var.environment}-${var.component}"
     },
     local.common_tags
   )
 }
 
 resource "aws_lb_target_group" "main" {
-  name     = "${var.project}-${var.environment}-${var.component}"
-  port     = var.port_number
-  protocol = "HTTP"
-  vpc_id   = local.vpc_id
+  name                 = "${var.project}-${var.environment}-${var.component}"
+  port                 = var.port_number
+  protocol             = "HTTP"
+  vpc_id               = local.vpc_id
   deregistration_delay = 60
 
   health_check {
-    healthy_threshold = 2
-    interval = 10
-    matcher = "200-299"
-    path = local.health_check_path
-    port = local.port_number
-    protocol = "HTTP"
-    timeout = 2
+    healthy_threshold   = 2
+    interval            = 10
+    matcher             = "200-299"
+    path                = local.health_check_path
+    port                = local.port_number
+    protocol            = "HTTP"
+    timeout             = 2
     unhealthy_threshold = 3
   }
 }
 
-resource "aws_launch_template" "catalogue" {
-  name = "${var.project}-${var.environment}-${var.component}"
-  image_id = aws_ami_from_instance.main.id
-
-  # once autoscaling sees less traffic, it will terminate the instance
-  instance_initiated_shutdown_behavior = "terminate"
+resource "aws_launch_template" "main" {
+  name          = "${var.project}-${var.environment}-${var.component}"
+  image_id      = aws_ami_from_instance.main.id
   instance_type = "t3.micro"
-  vpc_security_group_ids = [local.sg_id]
-  
-  # each time we apply terraform this version will be updated as default
-  update_default_version = true
-  
-  # tags for instances created by launch template through autoscaling
+
+  instance_initiated_shutdown_behavior = "terminate"
+  vpc_security_group_ids               = [local.sg_id]
+  update_default_version               = true
+
   tag_specifications {
     resource_type = "instance"
 
     tags = merge(
-        {
-            Name = "${var.project}-${var.environment}-${var.component}"
-        },
-        local.common_tags
+      {
+        Name = "${var.project}-${var.environment}-${var.component}"
+      },
+      local.common_tags
     )
   }
-  # tags for volume created by instances
+
   tag_specifications {
     resource_type = "volume"
 
     tags = merge(
-        {
-            Name = "${var.project}-${var.environment}-${var.component}"
-        },
-        local.common_tags
+      {
+        Name = "${var.project}-${var.environment}-${var.component}"
+      },
+      local.common_tags
     )
   }
-  # tags for launch template
-   tags = merge(
-        {
-            Name = "${var.project}-${var.environment}-${var.component}"
-        },
-        local.common_tags
-    )
-  }
+
+  tags = merge(
+    {
+      Name = "${var.project}-${var.environment}-${var.component}"
+    },
+    local.common_tags
+  )
+}
 
 resource "aws_autoscaling_group" "main" {
   name                      = "${var.project}-${var.environment}-${var.component}"
@@ -133,23 +132,26 @@ resource "aws_autoscaling_group" "main" {
   }
 
   vpc_zone_identifier = local.private_subnet_id
-  target_group_arns = [aws_lb_target_group.main.arn]
+  target_group_arns   = [aws_lb_target_group.main.arn]
 
   instance_refresh {
     strategy = "Rolling"
+
     preferences {
       min_healthy_percentage = 50
     }
+
     triggers = ["launch_template"]
   }
 
   dynamic "tag" {
     for_each = merge(
-        {
-            Name = "${var.project}-${var.environment}-${var.component}"
-        },
-        local.common_tags
+      {
+        Name = "${var.project}-${var.environment}-${var.component}"
+      },
+      local.common_tags
     )
+
     content {
       key                 = tag.key
       value               = tag.value
@@ -157,16 +159,15 @@ resource "aws_autoscaling_group" "main" {
     }
   }
 
-  # with in 15min autoscaling should be successful
   timeouts {
     delete = "15m"
   }
 }
 
 resource "aws_autoscaling_policy" "main" {
-  autoscaling_group_name = aws_autoscaling_group.main.name
-  name                   = "${var.project}-${var.environment}-${var.component}"
-  policy_type            = "TargetTrackingScaling"
+  autoscaling_group_name   = aws_autoscaling_group.main.name
+  name                     = "${var.project}-${var.environment}-${var.component}"
+  policy_type              = "TargetTrackingScaling"
   estimated_instance_warmup = 120
 
   target_tracking_configuration {
@@ -178,7 +179,6 @@ resource "aws_autoscaling_policy" "main" {
   }
 }
 
-# if frontend frontend-dev.daws88s.quest
 resource "aws_lb_listener_rule" "main" {
   listener_arn = local.alb_listener_arn
   priority     = var.rule_priority
@@ -199,10 +199,10 @@ resource "terraform_data" "main_delete" {
   triggers_replace = [
     aws_instance.main.id
   ]
+
   depends_on = [aws_autoscaling_policy.main]
-  
-  # it executes in bastion
+
   provisioner "local-exec" {
-    command = "aws ec2 terminate-instances --instance-ids ${aws_instance.main.id} "
+    command = "aws ec2 terminate-instances --instance-ids ${aws_instance.main.id}"
   }
 }

@@ -16,7 +16,7 @@ variable "app_version" {
 }
 
 variable "rule_priority" {
-    
+    type = number
 }
 
 variable "health_check_path" {
